@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Host giải 47 Badminton</title>
-<meta name="claude:search" content="Ứng dụng điều hành giải cầu lông xoay cặp: nhập VĐV theo rank TB, TB-, TBY và nữ, tự ghép cặp, xếp lịch 3 sân, nhập điểm, bốc cặp tứ kết, bán kết, chung kết, xem bảng xếp hạng và đồng bộ với Google Sheet. Dùng như app host quản lý buổi chơi.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
 <style>
 :root{--paper:#f2f4f1;--card:#fff;--ink:#12262b;--mute:#5d7076;--line:#d5ddd8;--court:#1f6e5a;--on:#fff;--hot:#e8b100;--bad:#c4452f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -55,7 +54,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 <main>
 <section id="pl" class="on">
  <div class="card"><label>Google Sheet<span id="sy">Chưa kết nối</span></label>
-  <input id="sid" placeholder="Dán link hoặc ID Google Sheet" aria-label="Link Google Sheet">
+  <input id="url" type="url" placeholder="Dán link Apps Script (kết thúc bằng /exec)" aria-label="Link Apps Script">
   <div class="row"><button class="ghost" id="pull">Tải từ Sheet</button><button class="ghost" id="push">Lưu lên Sheet</button></div></div>
  <div class="card"><div class="grid">
   <label>Giờ bắt đầu<input type="time" id="t0" value="18:30"></label>
@@ -72,24 +71,29 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 <nav><button data-t="pl" class="on">Người chơi</button><button data-t="sc">Lịch đánh</button><button data-t="rk">Xếp hạng</button></nav>
 <script>
 const $=s=>document.querySelector(s);
-const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'],SERVER='Google Sheets';
-let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0,sid:'1EU8yqs1KLPBiGqunAXJ_y86l952EAg1LtoQkoBjapIU'};
+const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'];
+let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0,base:0};
 try{const x=localStorage.getItem('h47');if(x)S=Object.assign(S,JSON.parse(x))}catch(e){}
-let tab='pl',mcp=null,pushT=null,busy=false;
+let tab='pl',url='',pushT=null,busy=false;
+try{url=localStorage.getItem('h47url')||''}catch(e){}
+const esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const who=p=>esc(p.join(' + '));
+const dirty=()=>S.ts>0&&S.ts!==S.base;
+const hasData=()=>S.m.length>0||ORD.some(k=>S.pl[k].length);
 const localSave=()=>{try{localStorage.setItem('h47',JSON.stringify(S))}catch(e){}};
 const save=()=>{S.ts=Date.now();localSave();clearTimeout(pushT);pushT=setTimeout(()=>{pushT=null;push()},1500)};
 const rnd=a=>a.slice().sort(()=>Math.random()-.5);
 const num=v=>v===''||v==null?null:Number(v);
-const done=m=>m.s1!=null&&m.s2!=null;
+const done=m=>m.s1!=null&&m.s2!=null&&m.s1!==m.s2;
 const hm=()=>new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
 const setSync=t=>{$('#sy').textContent=t};
 const cmp=(a,b)=>b.w-a.w||(b.f-b.a)-(a.f-a.a)||b.f-a.f;
 const grp=()=>S.m.filter(m=>!m.id);
 
 function boxes(){
- $('#boxes').innerHTML=ORD.map(k=>`<div><label>${NM[k]}<span id="c${k}">${S.pl[k].length}</span></label><textarea data-k="${k}" placeholder="Mỗi dòng một tên">${S.pl[k].join('\n')}</textarea></div>`).join('');
+ $('#boxes').innerHTML=ORD.map(k=>`<div><label>${NM[k]}<span id="c${k}">${S.pl[k].length}</span></label><textarea data-k="${k}" placeholder="Mỗi dòng một tên">${esc(S.pl[k].join('\n'))}</textarea></div>`).join('');
  document.querySelectorAll('textarea').forEach(t=>t.oninput=()=>{S.pl[t.dataset.k]=t.value.split('\n').map(x=>x.trim()).filter(Boolean);$('#c'+t.dataset.k).textContent=S.pl[t.dataset.k].length;save()});
- $('#t0').value=S.t0;$('#dur').value=S.dur;$('#sid').value=S.sid;
+ $('#t0').value=S.t0;$('#dur').value=S.dur;$('#url').value=url;
 }
 function say(t){$('#msg').textContent=t}
 function pairUp(pairs){
@@ -124,6 +128,7 @@ function gen(){
  for(let i=0;i<n;i++)for(let k=0;k<3;k++){pairs.push([S.pl.A[i],S.pl.B[(i+k)%n]],[S.pl.C[i],S.pl.D[(i+k)%n]])}
  let ms=null;for(let t=0;t<800&&!ms;t++)ms=pairUp(pairs);
  if(!ms)return say('Chưa ghép được cặp, bấm Tạo lịch lần nữa.');
+ if(S.m.some(m=>m.s1!=null||m.s2!=null)&&!confirm('Tạo lịch mới sẽ xóa toàn bộ điểm đã nhập. Tiếp tục?'))return;
  const rounds=plan(ms),cnt={},busyR=rounds.map(r=>new Set(r.flatMap(m=>m.p1.concat(m.p2))));
  S.m=[];S.seeds=[];
  rounds.forEach((row,r)=>{const taken=new Set();row.forEach((m,c)=>{
@@ -164,7 +169,14 @@ function res(d){
  if(!m||!m.p1||!m.p2||!done(m)||m.s1===m.s2)return null;
  const w=m.s1>m.s2;return d[0]==='W'?(w?m.p1:m.p2):(w?m.p2:m.p1);
 }
-function fill(){S.m.forEach(m=>{if(m.id){m.p1=res(m.src[0]);m.p2=res(m.src[1])}})}
+// Nếu đổi kết quả vòng trước làm đổi cặp đấu thì xóa điểm cũ của trận sau
+function fill(){S.m.forEach(m=>{if(!m.id)return;
+ const key=()=>m.p1&&m.p2?JSON.stringify([m.p1,m.p2]):'',scored=()=>m.s1!=null||m.s2!=null;
+ if(scored()&&!m.k)m.k=key();
+ m.p1=res(m.src[0]);m.p2=res(m.src[1]);
+ const k=key();if(k&&m.k&&m.k!==k){m.s1=m.s2=null;delete m.k}
+ if(k&&scored())m.k=k;
+})}
 const clock=r=>{const [h,m]=S.t0.split(':').map(Number),t=h*60+m+(r-1)*S.dur;return String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
 const curRound=()=>{const m=S.m.find(x=>!done(x));return m?m.r:0};
 const winOf=m=>done(m)&&m.s1!==m.s2?(m.s1>m.s2?1:2):0;
@@ -177,14 +189,15 @@ function sched(){
   if(m.r!==last){last=m.r;h+=`<div class="round${m.r===cur?' cur':''}" data-r="${m.r}"><span>Lượt ${m.r}</span><span>${clock(m.r)}</span></div>`}
   const w=winOf(m),ok=m.p1&&m.p2,dis=ok?'':' disabled';
   h+=`<div class="card match${m.r===cur?' cur':''}" data-i="${i}"><div class="court">Sân ${m.c}${m.lab?`<small>${m.lab}</small>`:''}</div>
-  <div class="t${w===1?' w':''}${m.p1?'':' x'}">${m.p1?m.p1.join(' + '):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 1" value="${m.s1??''}" data-s="s1"${dis}>
-  <div class="t${w===2?' w':''}${m.p2?'':' x'}">${m.p2?m.p2.join(' + '):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 2" value="${m.s2??''}" data-s="s2"${dis}>
-  <div class="ref">Gợi ý trọng tài: ${m.ref.join(', ')||'chưa có'}</div></div>`;
+  <div class="t${w===1?' w':''}${m.p1?'':' x'}">${m.p1?who(m.p1):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 1" value="${m.s1??''}" data-s="s1"${dis}>
+  <div class="t${w===2?' w':''}${m.p2?'':' x'}">${m.p2?who(m.p2):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 2" value="${m.s2??''}" data-s="s2"${dis}>
+  <div class="ref">Gợi ý trọng tài: ${esc(m.ref.join(', '))||'chưa có'}</div></div>`;
  });
  el.innerHTML=h;
  const d=$('#draw');if(d)d.onclick=drawKO;
  el.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{
   const c=inp.closest('.match'),m=S.m[+c.dataset.i];m[inp.dataset.s]=num(inp.value);fill();save();head();
+  if(m.s1!=null&&m.s1===m.s2)alert('Hai cặp đang bằng điểm. Kiểm tra lại điểm trận này.');
   if(m.id||grp().every(done))return sched();
   const w=winOf(m),ts=c.querySelectorAll('.t');ts[0].classList.toggle('w',w===1);ts[1].classList.toggle('w',w===2);
   const cr=curRound();
@@ -195,11 +208,11 @@ function rank(){
  const st=stats(),ck=S.m.find(m=>m.id==='CK'),h3=S.m.find(m=>m.id==='H3');
  let h='';
  if(ck&&winOf(ck)){const w=winOf(ck),b=winOf(h3||{});
-  h+=`<div class="card podium"><b>Chung cuộc</b><div>Nhất: ${(w===1?ck.p1:ck.p2).join(' + ')}</div><div>Nhì: ${(w===1?ck.p2:ck.p1).join(' + ')}</div>${b?`<div>Ba: ${(b===1?h3.p1:h3.p2).join(' + ')}</div>`:''}</div>`}
+  h+=`<div class="card podium"><b>Chung cuộc</b><div>Nhất: ${who(w===1?ck.p1:ck.p2)}</div><div>Nhì: ${who(w===1?ck.p2:ck.p1)}</div>${b?`<div>Ba: ${who(b===1?h3.p1:h3.p2)}</div>`:''}</div>`}
  h+=ORD.map(k=>{
   const rows=S.pl[k].map(n=>st[n]).sort(cmp);
   return `<h2>${NM[k]}</h2><div class="card"><table><tr><th>#</th><th>Tên</th><th>Trận</th><th>Thắng</th><th>Ghi</th><th>Thua</th><th>HS</th></tr>`+
-  rows.map((s,i)=>`<tr class="${i<4?'q':''}"><td>${i+1}</td><td>${s.n}</td><td>${s.g}</td><td>${s.w}</td><td>${s.f}</td><td>${s.a}</td><td>${s.f-s.a}</td></tr>`).join('')+'</table></div>';
+  rows.map((s,i)=>`<tr class="${i<4?'q':''}"><td>${i+1}</td><td>${esc(s.n)}</td><td>${s.g}</td><td>${s.w}</td><td>${s.f}</td><td>${s.a}</td><td>${s.f-s.a}</td></tr>`).join('')+'</table></div>';
  }).join('')+'<p class="sub">Tô màu là 4 người đứng đầu mỗi nhóm, vào tứ kết. Xếp theo thắng, hiệu số, điểm ghi (chỉ tính vòng bảng).</p>';
  $('#rk').innerHTML=h;
 }
@@ -215,46 +228,69 @@ function render(t){
 const show=t=>{tab=t;render(t);window.scrollTo(0,0)};
 const refresh=()=>render(tab);
 
-/* Google Sheet sync: JSON state lives in App_State!A1 */
-const sid=()=>{const v=(S.sid||'').trim(),m=v.match(/\/d\/([\w-]+)/);return m?m[1]:v};
-async function call(tool,input){
- const r=await mcp.callTool(SERVER,tool,input);let p=r&&r.payload;
- if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}
- return p;
+/* Đồng bộ Google Sheet qua Apps Script: trạng thái JSON nằm ở App_State!A1 */
+async function api(body){
+ const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}:{cache:'no-store'});
+ if(!r.ok)throw new Error('HTTP '+r.status);
+ const j=await r.json();
+ if(!j.ok&&!j.conflict)throw new Error(j.error||'Apps Script báo lỗi');
+ return j;
 }
-async function push(){
- if(!mcp)return;busy=true;
- try{const d=Object.assign({},S);delete d.arm;
-  await call('update_values',{spreadsheetId:sid(),range:"'App_State'!A1",values:[[JSON.stringify(d)]]});
-  setSync('Đã lưu lúc '+hm());
- }catch(e){setSync('Lỗi lưu Sheet: '+(e.message||e.code||'không rõ'))}
+const fail=e=>setSync('Lỗi đồng bộ: '+(e.message||'không rõ'));
+async function push(force){
+ if(!url)return;
+ if(busy){clearTimeout(pushT);pushT=setTimeout(()=>{pushT=null;push(force)},1000);return}
+ busy=true;let conflict=false;
+ try{
+  if(!S.ts)S.ts=Date.now();
+  const state=Object.assign({},S);delete state.arm;delete state.base;
+  const j=await api({state,base:S.base,force:!!force});
+  if(j.ok){S.base=state.ts;localSave();setSync('Đã lưu lúc '+hm())}else conflict=true;
+ }catch(e){fail(e)}
  busy=false;
+ if(conflict)await pull('conflict');
+}
+function load(r){
+ S=Object.assign({},S,r,{base:r.ts,arm:false});delete S.sid;
+ localSave();boxes();refresh();setSync('Đã tải lúc '+hm());
 }
 async function pull(mode){
- if(!mcp||busy)return;
+ if(!url||busy)return;
+ busy=true;let pushNow=null;
  try{
-  const p=await call('get_values',{spreadsheetId:sid(),range:"'App_State'!A1"});
-  const raw=p&&p.values&&p.values[0]&&p.values[0][0],r=raw?JSON.parse(raw):null;
-  if(r&&(mode==='force'||(r.ts||0)>(S.ts||0))){
-   if(mode==='auto'&&/TEXTAREA|INPUT/.test((document.activeElement||{}).tagName||''))return;
-   S=Object.assign({},S,r,{sid:S.sid,arm:false});localSave();boxes();refresh();setSync('Đã tải lúc '+hm());return;
+  const before=S.ts,j=await api(),r=j.raw?JSON.parse(j.raw):null;
+  if(S.ts!==before){/* vừa sửa trong lúc đang tải, để lần sau */}
+  else if(mode==='auto'&&/TEXTAREA|INPUT/.test((document.activeElement||{}).tagName||'')){}
+  else if(mode==='force'){
+   if(!r)setSync('Sheet chưa có dữ liệu');
+   else if(!dirty()||confirm('Máy này có thay đổi chưa lưu. Bỏ đi và lấy dữ liệu trên Sheet?'))load(r);
   }
-  if(mode!=='auto'&&(!r||(S.ts||0)>(r.ts||0)))await push();else setSync('Đã đồng bộ lúc '+hm());
- }catch(e){setSync('Lỗi đồng bộ: '+(e.message||e.code||'không rõ'))}
+  else if(!r){if(hasData())pushNow={force:false};else setSync('Đã kết nối, Sheet đang trống')}
+  else if(r.ts===S.base){if(dirty())pushNow={force:false};else setSync('Đã đồng bộ lúc '+hm())}
+  else if(!dirty()||!hasData()||confirm('Sheet và máy này khác nhau.\nOK: lấy dữ liệu trên Sheet.\nHủy: giữ dữ liệu máy này và ghi đè Sheet.'))load(r);
+  else pushNow={force:true};
+ }catch(e){fail(e)}
+ busy=false;
+ if(pushNow)await push(pushNow.force);
 }
-(async()=>{
- try{mcp=window.claude&&await claude.use('mcp')}catch(e){mcp=null}
- if(!mcp){setSync('Chưa kết nối. Mở trang trong app Claude và cho phép Google Sheets.');return}
- setSync('Đang kết nối...');await pull('first');
- setInterval(()=>{if(!document.hidden&&!pushT)pull('auto')},15000);
-})();
+const connect=()=>{
+ if(!url)return setSync('Chưa kết nối. Dán link Apps Script.');
+ setSync('Đang kết nối...');pull('first');
+};
+connect();
+setInterval(()=>{if(!document.hidden&&!pushT)pull('auto')},15000);
 
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
 $('#go').onclick=gen;
-$('#sid').onchange=e=>{S.sid=e.target.value;save()};
+$('#url').onchange=e=>{url=e.target.value.trim();try{localStorage.setItem('h47url',url)}catch(err){}S.base=0;localSave();connect()};
+$('#t0').onchange=e=>{S.t0=e.target.value||S.t0;save()};
+$('#dur').onchange=e=>{S.dur=+e.target.value||12;save()};
 $('#pull').onclick=()=>pull('force');
-$('#push').onclick=push;
-$('#demo').onclick=()=>{S.pl={A:['Toán','Việt','Đạt','Long','Nguyên','Sơn'],C:['Hải','Thắng','Phát','Chí','Thắng Q7','Chung'],D:['Đình','Q.Việt','Tài','Kỳ','Lâm','Bắp'],B:['K.Linh','Tiên','Thư','Dung','Vy','Linh']};save();boxes();say('')};
+$('#push').onclick=()=>{
+ if(!url)return connect();
+ if(confirm(hasData()?'Ghi đè dữ liệu trên Sheet bằng dữ liệu máy này?':'Máy này đang TRỐNG. Vẫn ghi đè lên Sheet?'))push(true);
+};
+$('#demo').onclick=()=>{if(ORD.some(k=>S.pl[k].length)&&!confirm('Thay danh sách hiện tại bằng danh sách mẫu?'))return;S.pl={A:['Toán','Việt','Đạt','Long','Nguyên','Sơn'],C:['Hải','Thắng','Phát','Chí','Thắng Q7','Chung'],D:['Đình','Q.Việt','Tài','Kỳ','Lâm','Bắp'],B:['K.Linh','Tiên','Thư','Dung','Vy','Linh']};save();boxes();say('')};
 $('#reset').onclick=e=>{
  if(!S.arm){S.arm=true;e.target.textContent='Bấm lần nữa để xóa';setTimeout(()=>{S.arm=false;e.target.textContent='Xóa tất cả'},3000);return}
  S=Object.assign(S,{pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],arm:false});save();boxes();head();e.target.textContent='Xóa tất cả';
