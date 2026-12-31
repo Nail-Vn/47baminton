@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Host giải 47 Badminton</title>
+<meta name="claude:search" content="Ứng dụng điều hành giải cầu lông xoay cặp: nhập VĐV theo rank TB, TB-, TBY và nữ, tự ghép cặp, xếp lịch 3 sân, nhập điểm, bốc cặp tứ kết, bán kết, chung kết, xem bảng xếp hạng và đồng bộ với Google Sheet. Dùng như app host quản lý buổi chơi.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;800&display=swap">
+<style>
+:root{--paper:#f2f4f1;--card:#fff;--ink:#12262b;--mute:#5d7076;--line:#d5ddd8;--court:#1f6e5a;--on:#fff;--hot:#e8b100;--bad:#c4452f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#0f1c1f;--card:#17292d;--ink:#e8f0ee;--mute:#9bb0b3;--line:#2a4044;--court:#3fae92;--on:#06201a;--hot:#f0c53a;--bad:#ef7a64}}
+:root[data-theme="dark"]{--paper:#0f1c1f;--card:#17292d;--ink:#e8f0ee;--mute:#9bb0b3;--line:#2a4044;--court:#3fae92;--on:#06201a;--hot:#f0c53a;--bad:#ef7a64}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.45 'Be Vietnam Pro',system-ui,sans-serif;padding-bottom:84px}
+header{padding:18px 16px 8px;max-width:720px;margin:auto}
+h1{font-size:22px;font-weight:800;margin:0}
+.sub{color:var(--mute);margin:2px 0 0}
+main{max-width:720px;margin:auto;padding:8px 16px}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+label{font-weight:600;display:flex;justify-content:space-between;gap:8px}
+label span{color:var(--mute);font-weight:400;text-align:right}
+textarea,input{width:100%;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px}
+textarea{min-height:150px;resize:vertical}
+button{font:inherit;font-weight:600;border:1px solid var(--court);background:var(--court);color:var(--on);border-radius:8px;padding:10px 14px;cursor:pointer}
+button.ghost{background:transparent;color:var(--court)}
+button.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.msg{color:var(--bad);min-height:20px;margin:4px 0}
+.round{margin:16px 0 4px;font-weight:800;display:flex;justify-content:space-between}
+.round.cur{color:var(--court)}
+.match{display:grid;grid-template-columns:64px 1fr 46px;gap:4px 10px;align-items:center}
+.card.cur{border-color:var(--hot);box-shadow:0 0 0 2px var(--hot)}
+.court{font-weight:800;color:var(--court);grid-row:span 2}
+.court small{display:block;color:var(--mute);font-weight:400;font-size:12px}
+.t{min-width:0}.t.w{font-weight:800}.t.x{color:var(--mute)}
+.match input{text-align:center;padding:6px 2px}
+.ref{grid-column:2/4;color:var(--mute);font-size:13px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:nth-child(1),td:nth-child(1){text-align:left;width:26px}th:nth-child(2),td:nth-child(2){text-align:left}
+tr.q td{background:color-mix(in srgb,var(--court) 14%,transparent)}
+h2{font-size:17px;margin:18px 0 4px}
+.podium div{padding:4px 0;font-weight:600}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav button{flex:1;border:0;border-radius:0;background:none;color:var(--mute);padding:14px 4px}
+nav button.on{color:var(--court);box-shadow:inset 0 3px 0 var(--court)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
+@media(prefers-reduced-motion:no-preference){.card{transition:box-shadow .2s}}
+</style>
+</head>
+<body>
+<header><h1>Host giải 47 Badminton</h1><p class="sub" id="stat"></p></header>
+<main>
+<section id="pl" class="on">
+ <div class="card"><label>Google Sheet<span id="sy">Chưa kết nối</span></label>
+  <input id="sid" placeholder="Dán link hoặc ID Google Sheet" aria-label="Link Google Sheet">
+  <div class="row"><button class="ghost" id="pull">Tải từ Sheet</button><button class="ghost" id="push">Lưu lên Sheet</button></div></div>
+ <div class="card"><div class="grid">
+  <label>Giờ bắt đầu<input type="time" id="t0" value="18:30"></label>
+  <label>Phút mỗi lượt<input type="number" id="dur" value="12" min="5" max="30"></label>
+ </div></div>
+ <div class="grid" id="boxes"></div>
+ <p class="msg" id="msg" role="status"></p>
+ <div class="row"><button id="go">Tạo lịch</button><button class="ghost" id="demo">Nạp danh sách mẫu 24 người</button><button class="danger" id="reset">Xóa tất cả</button></div>
+ <p class="sub">Mỗi nhóm cần cùng số người. Mỗi nam TB ghép 3 nữ, mỗi nam TB- ghép 3 người TBY, mỗi cặp đánh một trận.</p>
+</section>
+<section id="sc"></section>
+<section id="rk"></section>
+</main>
+<nav><button data-t="pl" class="on">Người chơi</button><button data-t="sc">Lịch đánh</button><button data-t="rk">Xếp hạng</button></nav>
+<script>
+const $=s=>document.querySelector(s);
+const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'],SERVER='Google Sheets';
+let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0,sid:'1EU8yqs1KLPBiGqunAXJ_y86l952EAg1LtoQkoBjapIU'};
+try{const x=localStorage.getItem('h47');if(x)S=Object.assign(S,JSON.parse(x))}catch(e){}
+let tab='pl',mcp=null,pushT=null,busy=false;
+const localSave=()=>{try{localStorage.setItem('h47',JSON.stringify(S))}catch(e){}};
+const save=()=>{S.ts=Date.now();localSave();clearTimeout(pushT);pushT=setTimeout(()=>{pushT=null;push()},1500)};
+const rnd=a=>a.slice().sort(()=>Math.random()-.5);
+const num=v=>v===''||v==null?null:Number(v);
+const done=m=>m.s1!=null&&m.s2!=null;
+const hm=()=>new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+const setSync=t=>{$('#sy').textContent=t};
+const cmp=(a,b)=>b.w-a.w||(b.f-b.a)-(a.f-a.a)||b.f-a.f;
+const grp=()=>S.m.filter(m=>!m.id);
+
+function boxes(){
+ $('#boxes').innerHTML=ORD.map(k=>`<div><label>${NM[k]}<span id="c${k}">${S.pl[k].length}</span></label><textarea data-k="${k}" placeholder="Mỗi dòng một tên">${S.pl[k].join('\n')}</textarea></div>`).join('');
+ document.querySelectorAll('textarea').forEach(t=>t.oninput=()=>{S.pl[t.dataset.k]=t.value.split('\n').map(x=>x.trim()).filter(Boolean);$('#c'+t.dataset.k).textContent=S.pl[t.dataset.k].length;save()});
+ $('#t0').value=S.t0;$('#dur').value=S.dur;$('#sid').value=S.sid;
+}
+function say(t){$('#msg').textContent=t}
+function pairUp(pairs){
+ const p=rnd(pairs),used=new Set(),out=[];
+ for(let i=0;i<p.length;i++){
+  if(used.has(i))continue;used.add(i);
+  const c=[];for(let j=i+1;j<p.length;j++)if(!used.has(j)&&!p[i].some(x=>p[j].includes(x)))c.push(j);
+  if(!c.length)return null;
+  const j=c[Math.floor(Math.random()*c.length)];used.add(j);out.push({p1:p[i],p2:p[j]});
+ }
+ return out;
+}
+function plan(ms){
+ let best;
+ for(let t=0;t<400;t++){
+  const rem=rnd(ms),rounds=[];let prev=new Set();
+  while(rem.length){
+   const used=new Set(),row=[];
+   for(let i=0;i<rem.length&&row.length<3;i++){const ps=rem[i].p1.concat(rem[i].p2);if(ps.some(x=>prev.has(x)||used.has(x)))continue;row.push(rem[i]);ps.forEach(x=>used.add(x))}
+   row.forEach(m=>rem.splice(rem.indexOf(m),1));rounds.push(row);prev=used;
+  }
+  if(!best||rounds.length<best.length)best=rounds;
+ }
+ return best;
+}
+function gen(){
+ const n=S.pl.A.length;
+ if(n<4||!['B','C','D'].every(k=>S.pl[k].length===n))return say('Bốn nhóm phải có cùng số người, tối thiểu 4 người mỗi nhóm.');
+ const all=ORD.flatMap(k=>S.pl[k]);
+ if(new Set(all).size!==all.length)return say('Có tên trùng nhau. Hãy thêm ký hiệu để phân biệt.');
+ const pairs=[];
+ for(let i=0;i<n;i++)for(let k=0;k<3;k++){pairs.push([S.pl.A[i],S.pl.B[(i+k)%n]],[S.pl.C[i],S.pl.D[(i+k)%n]])}
+ let ms=null;for(let t=0;t<800&&!ms;t++)ms=pairUp(pairs);
+ if(!ms)return say('Chưa ghép được cặp, bấm Tạo lịch lần nữa.');
+ const rounds=plan(ms),cnt={},busyR=rounds.map(r=>new Set(r.flatMap(m=>m.p1.concat(m.p2))));
+ S.m=[];S.seeds=[];
+ rounds.forEach((row,r)=>{const taken=new Set();row.forEach((m,c)=>{
+  const pool=all.filter(x=>!busyR[r].has(x)&&!(busyR[r+1]&&busyR[r+1].has(x))&&!taken.has(x)).sort((a,b)=>(cnt[a]||0)-(cnt[b]||0)||Math.random()-.5).slice(0,2);
+  pool.forEach(x=>{taken.add(x);cnt[x]=(cnt[x]||0)+1});
+  S.m.push({r:r+1,c:c+1,p1:m.p1,p2:m.p2,s1:null,s2:null,ref:pool});
+ })});
+ S.t0=$('#t0').value;S.dur=+$('#dur').value||12;save();say('');
+ show('sc');
+}
+function stats(){
+ const st={};ORD.forEach(k=>S.pl[k].forEach(n=>st[n]={n,k,g:0,w:0,f:0,a:0}));
+ grp().forEach(m=>{if(!done(m)||m.s1===m.s2)return;
+  [[m.p1,m.s1,m.s2],[m.p2,m.s2,m.s1]].forEach(([p,f,a])=>p.forEach(n=>{const s=st[n];if(!s)return;s.g++;s.f+=f;s.a+=a;if(f>a)s.w++}))});
+ return st;
+}
+function drawKO(){
+ const st=stats(),all=ORD.flatMap(k=>S.pl[k]);
+ const q={};ORD.forEach(k=>q[k]=S.pl[k].map(n=>st[n]).sort(cmp).slice(0,4));
+ const hist=new Set(grp().flatMap(m=>[m.p1,m.p2].map(p=>p.slice().sort().join('|'))));
+ const mk=(X,Y)=>{let best;for(let t=0;t<300;t++){const y=rnd(Y),pr=X.map((x,i)=>[x.n,y[i].n]),c=pr.filter(p=>hist.has(p.slice().sort().join('|'))).length;if(!best||c<best.c)best={c,pr}}return best.pr};
+ const prs=mk(q.A,q.B).concat(mk(q.C,q.D));
+ const sc=p=>p.reduce((s,n)=>({w:s.w+st[n].w,f:s.f+st[n].f,a:s.a+st[n].a}),{w:0,f:0,a:0});
+ S.seeds=prs.sort((p,r)=>cmp(sc(p),sc(r)));
+ const R=Math.max(...S.m.map(m=>m.r)),inQ=new Set(prs.flat()),elim=all.filter(n=>!inQ.has(n)),cnt={},taken={};
+ const D=[['TK1','Tứ kết 1',R+2,1,['S',1],['S',8]],['TK2','Tứ kết 2',R+2,2,['S',4],['S',5]],['TK3','Tứ kết 3',R+2,3,['S',2],['S',7]],['TK4','Tứ kết 4',R+3,1,['S',3],['S',6]],
+  ['BK1','Bán kết 1',R+4,1,['W','TK1'],['W','TK2']],['BK2','Bán kết 2',R+5,1,['W','TK3'],['W','TK4']],['H3','Tranh hạng ba',R+7,1,['L','BK1'],['L','BK2']],['CK','Chung kết',R+7,2,['W','BK1'],['W','BK2']]];
+ S.m=grp().concat(D.map(d=>{
+  const t=taken[d[2]]=taken[d[2]]||new Set(),ref=elim.filter(x=>!t.has(x)).sort((a,b)=>(cnt[a]||0)-(cnt[b]||0)||Math.random()-.5).slice(0,2);
+  ref.forEach(x=>{t.add(x);cnt[x]=(cnt[x]||0)+1});
+  return {id:d[0],lab:d[1],r:d[2],c:d[3],src:[d[4],d[5]],p1:null,p2:null,s1:null,s2:null,ref};
+ }));
+ fill();save();sched();head();
+}
+function res(d){
+ if(d[0]==='S')return S.seeds[d[1]-1]||null;
+ const m=S.m.find(x=>x.id===d[1]);
+ if(!m||!m.p1||!m.p2||!done(m)||m.s1===m.s2)return null;
+ const w=m.s1>m.s2;return d[0]==='W'?(w?m.p1:m.p2):(w?m.p2:m.p1);
+}
+function fill(){S.m.forEach(m=>{if(m.id){m.p1=res(m.src[0]);m.p2=res(m.src[1])}})}
+const clock=r=>{const [h,m]=S.t0.split(':').map(Number),t=h*60+m+(r-1)*S.dur;return String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+const curRound=()=>{const m=S.m.find(x=>!done(x));return m?m.r:0};
+const winOf=m=>done(m)&&m.s1!==m.s2?(m.s1>m.s2?1:2):0;
+function sched(){
+ const el=$('#sc');
+ if(!S.m.length){el.innerHTML='<div class="card">Chưa có lịch. Nhập người chơi rồi bấm Tạo lịch.</div>';return}
+ const cur=curRound();let h='',last=0;
+ if(grp().every(done)&&!S.m.some(m=>m.id))h+='<div class="card"><b>Vòng bảng đã xong.</b><p class="sub">Lấy 4 người đứng đầu mỗi nhóm, bốc ghép thành 8 cặp tứ kết.</p><button id="draw">Bốc cặp tứ kết</button></div>';
+ S.m.forEach((m,i)=>{
+  if(m.r!==last){last=m.r;h+=`<div class="round${m.r===cur?' cur':''}" data-r="${m.r}"><span>Lượt ${m.r}</span><span>${clock(m.r)}</span></div>`}
+  const w=winOf(m),ok=m.p1&&m.p2,dis=ok?'':' disabled';
+  h+=`<div class="card match${m.r===cur?' cur':''}" data-i="${i}"><div class="court">Sân ${m.c}${m.lab?`<small>${m.lab}</small>`:''}</div>
+  <div class="t${w===1?' w':''}${m.p1?'':' x'}">${m.p1?m.p1.join(' + '):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 1" value="${m.s1??''}" data-s="s1"${dis}>
+  <div class="t${w===2?' w':''}${m.p2?'':' x'}">${m.p2?m.p2.join(' + '):'Chờ kết quả'}</div><input type="number" inputmode="numeric" min="0" aria-label="Điểm cặp 2" value="${m.s2??''}" data-s="s2"${dis}>
+  <div class="ref">Gợi ý trọng tài: ${m.ref.join(', ')||'chưa có'}</div></div>`;
+ });
+ el.innerHTML=h;
+ const d=$('#draw');if(d)d.onclick=drawKO;
+ el.querySelectorAll('input').forEach(inp=>inp.onchange=()=>{
+  const c=inp.closest('.match'),m=S.m[+c.dataset.i];m[inp.dataset.s]=num(inp.value);fill();save();head();
+  if(m.id||grp().every(done))return sched();
+  const w=winOf(m),ts=c.querySelectorAll('.t');ts[0].classList.toggle('w',w===1);ts[1].classList.toggle('w',w===2);
+  const cr=curRound();
+  el.querySelectorAll('.round,.match').forEach(x=>{const r=+(x.dataset.r||S.m[+x.dataset.i].r);x.classList.toggle('cur',r===cr)});
+ });
+}
+function rank(){
+ const st=stats(),ck=S.m.find(m=>m.id==='CK'),h3=S.m.find(m=>m.id==='H3');
+ let h='';
+ if(ck&&winOf(ck)){const w=winOf(ck),b=winOf(h3||{});
+  h+=`<div class="card podium"><b>Chung cuộc</b><div>Nhất: ${(w===1?ck.p1:ck.p2).join(' + ')}</div><div>Nhì: ${(w===1?ck.p2:ck.p1).join(' + ')}</div>${b?`<div>Ba: ${(b===1?h3.p1:h3.p2).join(' + ')}</div>`:''}</div>`}
+ h+=ORD.map(k=>{
+  const rows=S.pl[k].map(n=>st[n]).sort(cmp);
+  return `<h2>${NM[k]}</h2><div class="card"><table><tr><th>#</th><th>Tên</th><th>Trận</th><th>Thắng</th><th>Ghi</th><th>Thua</th><th>HS</th></tr>`+
+  rows.map((s,i)=>`<tr class="${i<4?'q':''}"><td>${i+1}</td><td>${s.n}</td><td>${s.g}</td><td>${s.w}</td><td>${s.f}</td><td>${s.a}</td><td>${s.f-s.a}</td></tr>`).join('')+'</table></div>';
+ }).join('')+'<p class="sub">Tô màu là 4 người đứng đầu mỗi nhóm, vào tứ kết. Xếp theo thắng, hiệu số, điểm ghi (chỉ tính vòng bảng).</p>';
+ $('#rk').innerHTML=h;
+}
+function head(){
+ const g=grp(),d=g.filter(done).length,k=S.m.filter(m=>m.id),kd=k.filter(done).length;
+ $('#stat').textContent=g.length?`${d}/${g.length} trận vòng bảng`+(k.length?`, knock-out ${kd}/${k.length}`:''):'Chưa tạo lịch';
+}
+function render(t){
+ document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===t));
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+ if(t==='sc')sched();if(t==='rk')rank();head();
+}
+const show=t=>{tab=t;render(t);window.scrollTo(0,0)};
+const refresh=()=>render(tab);
+
+/* Google Sheet sync: JSON state lives in App_State!A1 */
+const sid=()=>{const v=(S.sid||'').trim(),m=v.match(/\/d\/([\w-]+)/);return m?m[1]:v};
+async function call(tool,input){
+ const r=await mcp.callTool(SERVER,tool,input);let p=r&&r.payload;
+ if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}
+ return p;
+}
+async function push(){
+ if(!mcp)return;busy=true;
+ try{const d=Object.assign({},S);delete d.arm;
+  await call('update_values',{spreadsheetId:sid(),range:"'App_State'!A1",values:[[JSON.stringify(d)]]});
+  setSync('Đã lưu lúc '+hm());
+ }catch(e){setSync('Lỗi lưu Sheet: '+(e.message||e.code||'không rõ'))}
+ busy=false;
+}
+async function pull(mode){
+ if(!mcp||busy)return;
+ try{
+  const p=await call('get_values',{spreadsheetId:sid(),range:"'App_State'!A1"});
+  const raw=p&&p.values&&p.values[0]&&p.values[0][0],r=raw?JSON.parse(raw):null;
+  if(r&&(mode==='force'||(r.ts||0)>(S.ts||0))){
+   if(mode==='auto'&&/TEXTAREA|INPUT/.test((document.activeElement||{}).tagName||''))return;
+   S=Object.assign({},S,r,{sid:S.sid,arm:false});localSave();boxes();refresh();setSync('Đã tải lúc '+hm());return;
+  }
+  if(mode!=='auto'&&(!r||(S.ts||0)>(r.ts||0)))await push();else setSync('Đã đồng bộ lúc '+hm());
+ }catch(e){setSync('Lỗi đồng bộ: '+(e.message||e.code||'không rõ'))}
+}
+(async()=>{
+ try{mcp=window.claude&&await claude.use('mcp')}catch(e){mcp=null}
+ if(!mcp){setSync('Chưa kết nối. Mở trang trong app Claude và cho phép Google Sheets.');return}
+ setSync('Đang kết nối...');await pull('first');
+ setInterval(()=>{if(!document.hidden&&!pushT)pull('auto')},15000);
+})();
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+$('#go').onclick=gen;
+$('#sid').onchange=e=>{S.sid=e.target.value;save()};
+$('#pull').onclick=()=>pull('force');
+$('#push').onclick=push;
+$('#demo').onclick=()=>{S.pl={A:['Toán','Việt','Đạt','Long','Nguyên','Sơn'],C:['Hải','Thắng','Phát','Chí','Thắng Q7','Chung'],D:['Đình','Q.Việt','Tài','Kỳ','Lâm','Bắp'],B:['K.Linh','Tiên','Thư','Dung','Vy','Linh']};save();boxes();say('')};
+$('#reset').onclick=e=>{
+ if(!S.arm){S.arm=true;e.target.textContent='Bấm lần nữa để xóa';setTimeout(()=>{S.arm=false;e.target.textContent='Xóa tất cả'},3000);return}
+ S=Object.assign(S,{pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],arm:false});save();boxes();head();e.target.textContent='Xóa tất cả';
+};
+boxes();head();
+</script>
+</body>
+</html>
