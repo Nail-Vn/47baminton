@@ -69,12 +69,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 </section>
 <section id="sc"></section>
 <section id="rk"></section>
+<section id="tt"></section>
 </main>
-<nav><button data-t="pl" class="on">Người chơi</button><button data-t="sc">Lịch đánh</button><button data-t="rk">Xếp hạng</button></nav>
+<nav><button data-t="pl" class="on">Người chơi</button><button data-t="sc">Lịch đánh</button><button data-t="rk">Xếp hạng</button><button data-t="tt">Thu tiền</button></nav>
 <script>
 const $=s=>document.querySelector(s);
 const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'];
-let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0};
+let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0,bill:{title:'',bank:'VCB',acc:'0181003589824',name:'DINH VAN TOAN',nam:150000,nu:150000,paid:{}}};
 try{const x=localStorage.getItem('h47');if(x)S=Object.assign(S,JSON.parse(x))}catch(e){}
 let tab='pl',ready=false,pushT=null,busy=false,timer=null;
 // Link và token chỉ lưu trên máy này, không ghi lên Sheet
@@ -98,6 +99,7 @@ function boxes(){
  $('#t0').value=S.t0;$('#dur').value=S.dur;$('#url').value=API.url;$('#token').value=API.token;
 }
 function say(t){$('#msg').textContent=t}
+const pa=()=>{const n=S.pl.A.length;return n>=4&&ORD.every(k=>S.pl[k].length===n)?`PA ${n*4} (${n} người mỗi nhóm).`:''};
 function pairUp(pairs){
  const p=rnd(pairs),used=new Set(),out=[];
  for(let i=0;i<p.length;i++){
@@ -213,15 +215,36 @@ function rank(){
 }
 function head(){
  const g=grp(),d=g.filter(done).length,k=S.m.filter(m=>m.id),kd=k.filter(done).length;
- $('#stat').textContent=g.length?`${d}/${g.length} trận vòng bảng`+(k.length?`, knock-out ${kd}/${k.length}`:''):'Chưa tạo lịch';
+ $('#stat').textContent=(pa()?pa().split(' (')[0]+' · ':'')+g.length?`${d}/${g.length} trận vòng bảng`+(k.length?`, knock-out ${kd}/${k.length}`:''):'Chưa tạo lịch';
 }
 function render(t){
  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===t));
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
- if(t==='sc')sched();if(t==='rk')rank();head();
+ if(t==='sc')sched();if(t==='rk')rank();if(t==='tt')bill();head();
 }
 const show=t=>{tab=t;render(t);window.scrollTo(0,0)};
 const refresh=()=>render(tab);
+
+/* Bill & QR */
+const vnd=v=>Number(v||0).toLocaleString('vi-VN')+'đ';
+const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function bill(){
+ const b=S.bill,title=b.title||'Giải 47 Badminton';
+ const men=['A','C','D'].flatMap(k=>S.pl[k]),women=S.pl.B;
+ const all=men.map(n=>[n,+b.nam]).concat(women.map(n=>[n,+b.nu]));
+ const sum=l=>l.reduce((t,x)=>t+x[1],0),paid=all.filter(x=>b.paid[x[0]]),owe=all.filter(x=>!b.paid[x[0]]);
+ const text=`🏸 ${title}\nNam: ${vnd(b.nam)} x ${men.length} | Nữ: ${vnd(b.nu)} x ${women.length}\nTổng thu: ${vnd(sum(all))}\nCòn thiếu (${owe.length}): ${owe.map(x=>x[0]).join(', ')||'không'}\nCK: ${b.bank} - ${b.acc}\nChủ TK: ${b.name}`;
+ const f=(k,l,type='text')=>`<label style="display:block">${l}<input data-b="${k}" type="${type}" value="${esc(b[k])}"></label>`;
+ const qr=(l,amt)=>`<div class="card" style="text-align:center"><b>QR ${l} · ${vnd(amt)}</b><img style="width:100%" alt="QR ${l}" src="https://img.vietqr.io/image/${encodeURIComponent(b.bank)}-${encodeURIComponent(b.acc)}-compact2.png?amount=${+amt||0}&addInfo=${encodeURIComponent(title+' '+l)}&accountName=${encodeURIComponent(b.name)}"></div>`;
+ $('#tt').innerHTML=`<div class="card"><div class="grid">${f('title','Tên buổi')}${f('bank','Mã ngân hàng')}${f('acc','Số tài khoản')}${f('name','Chủ tài khoản')}${f('nam','Tiền mỗi nam (đ)','number')}${f('nu','Tiền mỗi nữ (đ)','number')}</div></div>
+ <div class="grid">${qr('Nam',b.nam)}${qr('Nữ',b.nu)}</div>
+ <div class="card">Tổng cần thu (${all.length} người): <b>${vnd(sum(all))}</b><br>Đã thu (${paid.length}): <b>${vnd(sum(paid))}</b><br>Còn thiếu (${owe.length}): <b>${vnd(sum(owe))}</b></div>
+ <div class="card"><b>Đánh dấu người đã đóng</b><div class="grid">${all.map(x=>`<div><input type="checkbox" style="width:auto" data-p="${esc(x[0])}" aria-label="${esc(x[0])}"${b.paid[x[0]]?' checked':''}> ${esc(x[0])}</div>`).join('')}</div></div>
+ <div class="card"><textarea id="bt" readonly aria-label="Nội dung bill">${esc(text)}</textarea><button id="cp">Chép bill gửi Zalo</button></div>`;
+ document.querySelectorAll('[data-b]').forEach(i=>i.onchange=()=>{b[i.dataset.b]=i.value.trim();save();setTimeout(bill)});
+ document.querySelectorAll('[data-p]').forEach(i=>i.onchange=()=>{b.paid[i.dataset.p]=i.checked;i.blur();save();bill()});
+ $('#cp').onclick=async e=>{const btn=e.target;try{await navigator.clipboard.writeText(text);btn.textContent='Đã chép'}catch(x){$('#bt').select();btn.textContent='Hãy bấm Ctrl+C'}};
+}
 
 /* Đồng bộ Google Sheet qua Apps Script (Code.gs) */
 async function api(params,body){
@@ -273,13 +296,14 @@ async function connect(){
 async function roster(quiet){
  if(!ready)return say('Chưa kết nối Google Sheet.');
  try{
-  const p=await api({action:'values',range:"'Danh sách VĐV'!A6:H20"}),rows=p.values||[];
-  const col=i=>rows.map(r=>String(r[i]||'').trim()).filter(Boolean);
+  const p=await api({action:'values',range:"'Danh sách VĐV'!A6:H40"}),rows=p.values||[];
+  const end=rows.findIndex(r=>String(r[0]||'').trim()==='Số VĐV'),list=end<0?rows:rows.slice(0,end);
+  const col=i=>list.filter(r=>/^\d+$/.test(String(r[i+1]||'').trim())).map(r=>String(r[i]||'').trim()).filter(Boolean);
   const pl={A:col(0),C:col(2),D:col(4),B:col(6)};
   if(ORD.every(k=>!pl[k].length))return quiet||say('Tab Danh sách VĐV đang trống.');
   if(ORD.some(k=>pl[k].join('\n')!==S.pl[k].join('\n'))){S.pl=pl;S.m=[];S.seeds=[];save()}
   boxes();head();
-  say(quiet?'':`Đã lấy ${ORD.map(k=>pl[k].length).join(' / ')} VĐV (TB / TB- / TBY / Nữ) từ tab Danh sách VĐV. Bấm Tạo lịch.`);
+  say(quiet?'':`Đã lấy ${ORD.map(k=>pl[k].length).join(' / ')} VĐV (TB / TB- / TBY / Nữ) từ tab Danh sách VĐV. ${pa()||'Bốn nhóm chưa bằng nhau.'} Bấm Tạo lịch.`);
  }catch(e){say('Không đọc được Danh sách VĐV: '+e.message)}
 }
 async function exportSheet(){
@@ -301,7 +325,7 @@ $('#push').onclick=()=>push(true);
 $('#demo').onclick=()=>{S.pl={A:['Toán','Việt','Đạt','Long','Nguyên','Sơn'],C:['Hải','Thắng','Phát','Chí','Thắng Q7','Chung'],D:['Đình','Q.Việt','Tài','Kỳ','Lâm','Bắp'],B:['K.Linh','Tiên','Thư','Dung','Vy','Linh']};save();boxes();say('')};
 $('#reset').onclick=e=>{
  if(!S.arm){S.arm=true;e.target.textContent='Bấm lần nữa để xóa';setTimeout(()=>{S.arm=false;e.target.textContent='Xóa tất cả'},3000);return}
- S=Object.assign(S,{pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],arm:false});save();boxes();head();e.target.textContent='Xóa tất cả';
+ S=Object.assign(S,{pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],arm:false,bill:Object.assign({},S.bill,{paid:{}})});save();boxes();head();e.target.textContent='Xóa tất cả';
 };
 boxes();head();connect();
 </script>
