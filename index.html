@@ -55,7 +55,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 <main>
 <section id="pl" class="on">
  <div class="card"><label>Google Sheet<span id="sy">Chưa kết nối</span></label>
-  <input id="sid" placeholder="Dán link hoặc ID Google Sheet" aria-label="Link Google Sheet">
+  <input id="url" placeholder="Link Apps Script (kết thúc bằng /exec)" aria-label="Link Apps Script">
+  <input id="token" type="password" placeholder="Token" aria-label="Token" style="margin-top:8px">
   <div class="row"><button class="ghost" id="pull">Tải từ Sheet</button><button class="ghost" id="push">Lưu lên Sheet</button><button id="roster">Lấy VĐV từ Sheet</button><button class="ghost" id="exp">Ghi kết quả ra Sheet</button></div></div>
  <div class="card"><div class="grid">
   <label>Giờ bắt đầu<input type="time" id="t0" value="18:30"></label>
@@ -72,10 +73,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 <nav><button data-t="pl" class="on">Người chơi</button><button data-t="sc">Lịch đánh</button><button data-t="rk">Xếp hạng</button></nav>
 <script>
 const $=s=>document.querySelector(s);
-const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'],SERVER='Google Sheets';
-let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0,sid:'1EU8yqs1KLPBiGqunAXJ_y86l952EAg1LtoQkoBjapIU'};
+const NM={A:'Nam TB',C:'Nam TB-',D:'Nam TBY',B:'Nữ'},ORD=['A','C','D','B'];
+let S={pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],t0:'18:30',dur:12,arm:false,ts:0};
 try{const x=localStorage.getItem('h47');if(x)S=Object.assign(S,JSON.parse(x))}catch(e){}
-let tab='pl',mcp=null,pushT=null,busy=false;
+let tab='pl',ready=false,pushT=null,busy=false,timer=null;
+// Link và token chỉ lưu trên máy này, không ghi lên Sheet
+let API={url:'',token:''};
+try{API=Object.assign(API,JSON.parse(localStorage.getItem('h47api')||'{}'))}catch(e){}
+if(!API.url&&String(S.sid||'').startsWith('https://script.google.com/'))API.url=S.sid;
+delete S.sid;
 const localSave=()=>{try{localStorage.setItem('h47',JSON.stringify(S))}catch(e){}};
 const save=()=>{S.ts=Date.now();localSave();clearTimeout(pushT);pushT=setTimeout(()=>{pushT=null;push()},350)};
 const rnd=a=>a.slice().sort(()=>Math.random()-.5);
@@ -89,7 +95,7 @@ const grp=()=>S.m.filter(m=>!m.id);
 function boxes(){
  $('#boxes').innerHTML=ORD.map(k=>`<div><label>${NM[k]}<span id="c${k}">${S.pl[k].length}</span></label><textarea data-k="${k}" placeholder="Mỗi dòng một tên">${S.pl[k].join('\n')}</textarea></div>`).join('');
  document.querySelectorAll('textarea').forEach(t=>t.oninput=()=>{S.pl[t.dataset.k]=t.value.split('\n').map(x=>x.trim()).filter(Boolean);$('#c'+t.dataset.k).textContent=S.pl[t.dataset.k].length;save()});
- $('#t0').value=S.t0;$('#dur').value=S.dur;$('#sid').value=S.sid;
+ $('#t0').value=S.t0;$('#dur').value=S.dur;$('#url').value=API.url;$('#token').value=API.token;
 }
 function say(t){$('#msg').textContent=t}
 function pairUp(pairs){
@@ -217,87 +223,87 @@ function render(t){
 const show=t=>{tab=t;render(t);window.scrollTo(0,0)};
 const refresh=()=>render(tab);
 
-/* Google Sheet sync: JSON state lives in App_State!A1 */
-const sid=()=>{const v=(S.sid||'').trim(),m=v.match(/\/d\/([\w-]+)/);return m?m[1]:v};
-async function call(tool,input){
- const r=await mcp.callTool(SERVER,tool,input);let p=r&&r.payload;
- if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){}}
+/* Đồng bộ Google Sheet qua Apps Script (Code.gs) */
+async function api(params,body){
+ const u=new URL(API.url);let opt;
+ if(body)opt={method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({token:API.token},body))};
+ else{u.search=new URLSearchParams(Object.assign({token:API.token},params))}
+ const res=await fetch(u,opt),p=await res.json();
+ if(p.error)throw new Error(p.error==='unauthorized'?'Sai token':p.error);
  return p;
 }
-async function push(){
- if(!mcp)return;busy=true;
+function apply(r){S=Object.assign({},S,r,{arm:false});delete S.sid;localSave();boxes();refresh()}
+const typing=()=>/TEXTAREA|INPUT/.test((document.activeElement||{}).tagName||'');
+async function push(force){
+ if(!ready)return;busy=true;
  try{const d=Object.assign({},S);delete d.arm;
-  await call('update_values',{spreadsheetId:sid(),range:"'App_State'!A1:B1",values:[['ts:'+S.ts,JSON.stringify(d)]]});
-  setSync('Đã lưu lúc '+hm());
- }catch(e){setSync('Lỗi lưu Sheet: '+(e.message||e.code||'không rõ'))}
+  const p=await api(null,{ts:S.ts,state:d,force:force===true});
+  if(p.ok)setSync('Đã lưu lúc '+hm());
+  else if(p.state){apply(p.state);setSync('Sheet có bản mới hơn, đã tải về lúc '+hm())}
+ }catch(e){setSync('Lỗi lưu Sheet: '+e.message)}
  busy=false;
 }
 async function tick(){
- if(!mcp||busy||pushT||document.hidden)return;
+ if(!ready||busy||pushT||document.hidden)return;
  try{
-  const p=await call('get_values',{spreadsheetId:sid(),range:"'App_State'!A1"}),a=String((p&&p.values&&p.values[0]&&p.values[0][0])||''),m=a.match(/^ts:(\d+)/);
-  if(m&&+m[1]>(S.ts||0))await pull('auto');else setSync('Đồng bộ lúc '+hm());
- }catch(e){setSync('Lỗi đồng bộ: '+(e.message||e.code||'không rõ'))}
+  const p=await api({action:'ts'});
+  if(p.ts>(S.ts||0))await pull('auto');else setSync('Đồng bộ lúc '+hm());
+ }catch(e){setSync('Lỗi đồng bộ: '+e.message)}
 }
 async function pull(mode){
- if(!mcp||busy)return;
+ if(!ready||busy)return;
  try{
-  const p=await call('get_values',{spreadsheetId:sid(),range:"'App_State'!A1:B1"});
-  const v=(p&&p.values&&p.values[0])||[],old=v[0]&&String(v[0]).trim().startsWith('{'),raw=old?v[0]:v[1],r=raw?JSON.parse(raw):null;
-  if(r&&(mode==='force'||(r.ts||0)>(S.ts||0))){
-   if(mode==='auto'&&/TEXTAREA|INPUT/.test((document.activeElement||{}).tagName||''))return;
-   S=Object.assign({},S,r,{sid:S.sid,arm:false});localSave();boxes();refresh();setSync('Đã tải lúc '+hm());return;
+  const p=await api({}),r=p.state;
+  if(r&&(mode==='force'||p.ts>(S.ts||0))){
+   if(mode==='auto'&&typing())return;
+   apply(r);setSync('Đã tải lúc '+hm());return;
   }
-  if(mode!=='auto'&&(!r||(S.ts||0)>(r.ts||0)))await push();else setSync('Đã đồng bộ lúc '+hm());
- }catch(e){setSync('Lỗi đồng bộ: '+(e.message||e.code||'không rõ'))}
+  if(mode!=='auto'&&S.ts&&(!r||S.ts>p.ts))await push();else setSync('Đã đồng bộ lúc '+hm());
+ }catch(e){setSync('Lỗi đồng bộ: '+e.message)}
 }
-(async()=>{
- try{mcp=window.claude&&await claude.use('mcp')}catch(e){mcp=null}
- if(!mcp){setSync('Chưa kết nối. Mở trang trong app Claude và cho phép Google Sheets.');return}
- setSync('Đang kết nối...');await pull('first');if(!S.m.length)await roster(true);
- setInterval(tick,4000);
-})();
+async function connect(){
+ ready=false;clearInterval(timer);
+ if(!API.url||!API.token)return setSync('Chưa kết nối. Nhập link /exec và token.');
+ setSync('Đang kết nối...');
+ try{await api({action:'ts'})}catch(e){return setSync('Không kết nối được: '+e.message)}
+ ready=true;say('');await pull('first');if(!S.m.length)await roster(true);
+ timer=setInterval(tick,4000);
+}
 
 async function roster(quiet){
- if(!mcp)return say('Chưa kết nối Google Sheet.');
+ if(!ready)return say('Chưa kết nối Google Sheet.');
  try{
-  const p=await call('get_values',{spreadsheetId:sid(),range:"'Danh sách VĐV'!A6:H20"}),rows=(p&&p.values)||[];
+  const p=await api({action:'values',range:"'Danh sách VĐV'!A6:H20"}),rows=p.values||[];
   const col=i=>rows.map(r=>String(r[i]||'').trim()).filter(Boolean);
   const pl={A:col(0),C:col(2),D:col(4),B:col(6)};
   if(ORD.every(k=>!pl[k].length))return quiet||say('Tab Danh sách VĐV đang trống.');
-  if(JSON.stringify(pl)!==JSON.stringify(S.pl)){S.pl=pl;S.m=[];S.seeds=[]}
-  boxes();save();head();
+  if(ORD.some(k=>pl[k].join('\n')!==S.pl[k].join('\n'))){S.pl=pl;S.m=[];S.seeds=[];save()}
+  boxes();head();
   say(quiet?'':`Đã lấy ${ORD.map(k=>pl[k].length).join(' / ')} VĐV (TB / TB- / TBY / Nữ) từ tab Danh sách VĐV. Bấm Tạo lịch.`);
- }catch(e){say('Không đọc được Danh sách VĐV: '+(e.message||e.code||'lỗi'))}
+ }catch(e){say('Không đọc được Danh sách VĐV: '+e.message)}
 }
 async function exportSheet(){
- if(!mcp)return say('Chưa kết nối Google Sheet.');
- const pad=(r,n,w)=>{while(r.length<n)r.push(Array(w).fill(''));return r};
- const nm=p=>p?p.join(' + '):'Chờ kết quả';
- const res=[['Lượt','Giờ','Sân','Vòng','Cặp 1','Cặp 2','Điểm 1','Điểm 2','Cặp thắng','Gợi ý trọng tài']];
- S.m.forEach(m=>{const w=winOf(m);res.push([m.r,clock(m.r),m.c,m.lab||'Vòng bảng',nm(m.p1),nm(m.p2),m.s1??'',m.s2??'',w?nm(w===1?m.p1:m.p2):'',m.ref.join(', ')])});
- const st=stats(),rk=[['Nhóm','Hạng','Tên','Trận','Thắng','Điểm thắng','Điểm thua','Hiệu số','Vào tứ kết']];
- ORD.forEach(k=>S.pl[k].map(n=>st[n]).sort(cmp).forEach((s,i)=>rk.push([NM[k],i+1,s.n,s.g,s.w,s.f,s.a,s.f-s.a,i<4?'x':''])));
+ if(!ready)return say('Chưa kết nối Google Sheet.');
  try{
-  const id=sid();
-  await call('update_values',{spreadsheetId:id,range:"'Kết quả trận'!A1:J80",values:pad(res,80,10)});
-  await call('update_values',{spreadsheetId:id,range:"'BXH cá nhân'!A1:I80",values:pad(rk,80,9)});
+  clearTimeout(pushT);pushT=null;await push();
+  const p=await api(null,{action:'export'});
+  if(!p.exported)throw new Error('Apps Script chưa được deploy bản mới');
   setSync('Đã ghi kết quả lúc '+hm());
- }catch(e){setSync('Lỗi ghi kết quả: '+(e.message||e.code||'không rõ'))}
+ }catch(e){setSync('Lỗi ghi kết quả: '+e.message)}
 }
 $('#roster').onclick=()=>roster();
 $('#exp').onclick=exportSheet;
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
 $('#go').onclick=gen;
-$('#sid').onchange=e=>{S.sid=e.target.value;save()};
+['url','token'].forEach(k=>$('#'+k).onchange=e=>{API[k]=e.target.value.trim();try{localStorage.setItem('h47api',JSON.stringify(API))}catch(x){}connect()});
 $('#pull').onclick=()=>pull('force');
-$('#push').onclick=push;
+$('#push').onclick=()=>push(true);
 $('#demo').onclick=()=>{S.pl={A:['Toán','Việt','Đạt','Long','Nguyên','Sơn'],C:['Hải','Thắng','Phát','Chí','Thắng Q7','Chung'],D:['Đình','Q.Việt','Tài','Kỳ','Lâm','Bắp'],B:['K.Linh','Tiên','Thư','Dung','Vy','Linh']};save();boxes();say('')};
 $('#reset').onclick=e=>{
  if(!S.arm){S.arm=true;e.target.textContent='Bấm lần nữa để xóa';setTimeout(()=>{S.arm=false;e.target.textContent='Xóa tất cả'},3000);return}
  S=Object.assign(S,{pl:{A:[],B:[],C:[],D:[]},m:[],seeds:[],arm:false});save();boxes();head();e.target.textContent='Xóa tất cả';
 };
-boxes();head();
+boxes();head();connect();
 </script>
 </body>
 </html>
